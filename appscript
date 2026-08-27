@@ -1,0 +1,84 @@
+// ===== CONFIGURATION =====
+// We store the token in "Script Properties" instead of typing it directly here.
+// This is safer and lets you change it without touching code.
+function setup() {
+    PropertiesService.getScriptProperties().setProperty('TELEGRAM_TOKEN', 'ADD YOUR TELEGRAM BOT TOKEN HERE');
+}
+function getToken() {
+    return PropertiesService.getScriptProperties().getProperty('TELEGRAM_TOKEN');
+}
+
+// ===== MAIN ENTRY POINT =====
+// Telegram calls this function automatically every time someone messages your bot.
+function doPost(e) {
+    try {
+        var data = JSON.parse(e.postData.contents); // Telegram sends JSON, we parse it into an object
+        var message = data.message;
+        if (!message) return; // ignore updates that aren't normal messages (e.g. edited messages)
+
+        var chatId = message.chat.id;       // unique ID of the person/chat
+        var text = message.text || '';      // the actual text they sent
+
+        // Split the message into lines, then into "Label: Value" pairs
+        var lines = text.split('\n');
+        var fields = {};
+
+        lines.forEach(function (line) {
+            var idx = line.indexOf(':');
+            if (idx === -1) return; // skip lines with no colon
+            var label = line.substring(0, idx).trim().toLowerCase();
+            var value = line.substring(idx + 1).trim();
+            fields[label] = value;
+        });
+
+        // Check that all required fields were found — if not, tell the FO what's missing
+        var required = ['date', 'city', 'ic name', 'rig ic number', 'rig number', 'fo name',
+            'rig check by fo - link', 'business id', 'business name',
+            'google map link', 'rig status', 'total hours recorded'];
+
+        var missing = required.filter(function (key) { return !fields[key]; });
+
+        if (missing.length > 0) {
+            sendMessage(chatId, "Missing fields: " + missing.join(', ') + "\n\nPlease resend in the correct format.");
+            return;
+        }
+
+        // Append in the exact column order of your sheet
+        var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+        sheet.appendRow([
+            fields['date'],
+            fields['city'],
+            fields['ic name'],
+            fields['rig ic number'],
+            fields['rig number'],
+            fields['fo name'],
+            fields['rig check by fo - link'],
+            fields['business id'],
+            fields['business name'],
+            fields['google map link'],
+            fields['rig status'],
+            fields['total hours recorded']
+        ]);
+
+        sendMessage(chatId, "✅ Entry logged successfully.");
+
+    } catch (err) {
+        // If something breaks, log the error so you can debug it in Executions
+        Logger.log('Error: ' + err.toString());
+    }
+}
+
+// ===== HELPER: send a message back to a Telegram chat =====
+function sendMessage(chatId, text) {
+    var url = 'https://api.telegram.org/bot' + getToken() + '/sendMessage';
+    var payload = {
+        chat_id: chatId,
+        text: text
+    };
+    var options = {
+        method: 'post',
+        contentType: 'application/json',
+        payload: JSON.stringify(payload)
+    };
+    UrlFetchApp.fetch(url, options);
+}
